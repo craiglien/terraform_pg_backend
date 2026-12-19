@@ -82,6 +82,21 @@ tasks:
         pg_ctl -D "$PGDATA" -m fast -w stop >/dev/null
         EOF
 
+  restore-pitr:
+    desc: "Restore to a point in time in a scratch container (task restore-pitr -- '2026-12-19 17:15:00+00')"
+    preconditions:
+      - sh: test -n "{{.CLI_ARGS}}"
+        msg: pass a target time after the backup, e.g. task restore-pitr -- '2026-12-19 17:15:00+00'
+    cmds:
+      - |
+        docker run --rm -i --entrypoint bash -e TARGET={{.CLI_ARGS}} -v {{.NAME}}-backup:/var/lib/pgbackrest {{.IMAGE}} -s <<'EOF'
+        set -e
+        pgbackrest --stanza=main restore --archive-mode=off --type=time --target="$TARGET" --target-action=promote
+        pg_ctl -D "$PGDATA" -o "-c listen_addresses=''" -w start >/dev/null
+        psql -U postgres -d {{.DB}} -Atc "SELECT name, length(data), substring(data from 'sentinel: [0-9a-f]+ [0-9TZ:-]+') FROM terraform_remote_state.states"
+        pg_ctl -D "$PGDATA" -m fast -w stop >/dev/null
+        EOF
+
   check:
     desc: Show the PostgreSQL version and confirm pgaudit is installed
     cmds:
