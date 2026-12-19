@@ -16,7 +16,7 @@ RUN apt-get update \
         > /etc/apt/sources.list.d/pgdg.list \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
-        "postgresql-${PG_MAJOR}" "postgresql-${PG_MAJOR}-pgaudit" \
+        "postgresql-${PG_MAJOR}" "postgresql-${PG_MAJOR}-pgaudit" pgbackrest \
     && apt-get purge -y curl gnupg && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/* /tmp/*
 
@@ -26,11 +26,20 @@ ENV PGDATA=/var/lib/postgresql/${PG_MAJOR}/data
 
 # Drop the cluster the package pre-creates; entrypoint.sh runs initdb into PGDATA.
 RUN pg_dropcluster "${PG_MAJOR}" main \
-    && install -d -o postgres -g postgres -m 0700 "${PGDATA}"
+    && install -d -o postgres -g postgres -m 0700 "${PGDATA}" \
+    && install -d -o postgres -g postgres -m 0750 /var/lib/pgbackrest \
+    && printf '%s\n' \
+        '[global]' \
+        'repo1-path=/var/lib/pgbackrest' \
+        'repo1-retention-full=2' \
+        'log-level-console=info' \
+        '' \
+        '[main]' \
+        "pg1-path=${PGDATA}" > /etc/pgbackrest.conf
 
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
 
-VOLUME ["/var/lib/postgresql/16/data"]
+VOLUME ["/var/lib/postgresql/16/data", "/var/lib/pgbackrest"]
 EXPOSE 5432
 USER postgres
 ENTRYPOINT ["entrypoint.sh"]

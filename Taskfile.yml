@@ -20,7 +20,8 @@ tasks:
       - >-
         docker run -d --name {{.NAME}} --restart unless-stopped
         -p 5432:5432 -e POSTGRES_PASSWORD=demo -e POSTGRES_DB={{.DB}}
-        -v {{.NAME}}-data:/var/lib/postgresql/16/data {{.IMAGE}}
+        -v {{.NAME}}-data:/var/lib/postgresql/16/data
+        -v {{.NAME}}-backup:/var/lib/pgbackrest {{.IMAGE}}
       - until docker exec {{.NAME}} pg_isready -U postgres -d {{.DB}}; do sleep 1; done
 
   psql:
@@ -58,6 +59,28 @@ tasks:
         task psql -- -c "SELECT id, name, length(data) AS bytes,
         substring(data from 'sentinel: [0-9a-f]+ [0-9TZ:-]+') AS sentinel
         FROM terraform_remote_state.states;"
+
+  backup:
+    desc: Full pgBackRest backup to the pg-tfstate-backup volume
+    cmds:
+      - docker exec {{.NAME}} pgbackrest --stanza=main backup --type=full
+
+  backup-info:
+    desc: Show pgBackRest backups and WAL archive status
+    cmds:
+      - docker exec {{.NAME}} pgbackrest --stanza=main info
+
+  restore-test:
+    desc: Restore the latest backup into a scratch container and read the state row
+    cmds:
+      - |
+        docker run --rm -i --entrypoint bash -v {{.NAME}}-backup:/var/lib/pgbackrest {{.IMAGE}} -s <<'EOF'
+        set -e
+        pgbackrest --stanza=main restore --archive-mode=off
+        pg_ctl -D "$PGDATA" -o "-c listen_addresses=''" -w start >/dev/null
+        psql -U postgres -d {{.DB}} -Atc "SELECT name, length(data), substring(data from 'sentinel: [0-9a-f]+ [0-9TZ:-]+') FROM terraform_remote_state.states"
+        pg_ctl -D "$PGDATA" -m fast -w stop >/dev/null
+        EOF
 
   check:
     desc: Show the PostgreSQL version and confirm pgaudit is installed

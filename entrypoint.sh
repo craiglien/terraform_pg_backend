@@ -22,6 +22,8 @@ log_disconnections = on
 log_lock_waits = on
 log_statement = 'ddl'
 pgaudit.log = 'write, ddl'
+archive_mode = on
+archive_command = 'pgbackrest --stanza=main archive-push %p'
 EOF
     echo "host all all all scram-sha-256" >> "${PGDATA}/pg_hba.conf"
 
@@ -30,6 +32,7 @@ EOF
         -c "CREATE DATABASE \"${POSTGRES_DB}\""
     psql -v ON_ERROR_STOP=1 --username postgres --dbname "${POSTGRES_DB}" \
         -c "CREATE EXTENSION pgaudit"
+    pgbackrest --stanza=main stanza-create
     pg_ctl -D "${PGDATA}" -m fast -w stop
 fi
 
