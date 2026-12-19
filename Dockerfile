@@ -22,7 +22,16 @@ RUN apt-get update \
 
 ENV PG_MAJOR=${PG_MAJOR} \
     PATH="/usr/lib/postgresql/${PG_MAJOR}/bin:${PATH}"
+ENV PGDATA=/var/lib/postgresql/${PG_MAJOR}/data
 
+# Drop the cluster the package pre-creates; entrypoint.sh runs initdb into PGDATA.
+RUN pg_dropcluster "${PG_MAJOR}" main \
+    && install -d -o postgres -g postgres -m 0700 "${PGDATA}"
+
+COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
+
+VOLUME ["/var/lib/postgresql/16/data"]
 EXPOSE 5432
 USER postgres
-CMD ["bash", "-c", "exec postgres -D /var/lib/postgresql/${PG_MAJOR}/main -c config_file=/etc/postgresql/${PG_MAJOR}/main/postgresql.conf"]
+ENTRYPOINT ["entrypoint.sh"]
+CMD ["postgres"]

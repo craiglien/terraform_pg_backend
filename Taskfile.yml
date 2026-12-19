@@ -2,12 +2,33 @@ version: '3'
 
 vars:
   IMAGE: pg-tfstate:16
+  NAME: pg-tfstate
+  DB: terraform_backend
 
 tasks:
   build:
     desc: Build the PostgreSQL 16 image
     cmds:
       - docker build -t {{.IMAGE}} .
+
+  up:
+    desc: Start Postgres (demo/demo, named volume, restarts unless stopped)
+    cmds:
+      - >-
+        docker run -d --name {{.NAME}} --restart unless-stopped
+        -p 5432:5432 -e POSTGRES_PASSWORD=demo -e POSTGRES_DB={{.DB}}
+        -v {{.NAME}}-data:/var/lib/postgresql/16/data {{.IMAGE}}
+      - until docker exec {{.NAME}} pg_isready -U postgres -d {{.DB}}; do sleep 1; done
+
+  psql:
+    desc: Run psql inside the container (task psql -- -c 'SELECT 1')
+    cmds:
+      - docker exec -i {{.NAME}} psql -U postgres -d {{.DB}} {{.CLI_ARGS}}
+
+  down:
+    desc: Stop and remove the container (the data volume is kept)
+    cmds:
+      - docker rm -f {{.NAME}}
 
   check:
     desc: Show the PostgreSQL version and confirm pgaudit is installed
