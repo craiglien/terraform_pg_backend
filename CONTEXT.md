@@ -9,8 +9,14 @@ Terraform of its own.
 - No Terraform written here. The Terraform code is the git submodule
   `craiglien/local_terraform` (https://github.com/craiglien/local_terraform),
   which serves as the test consumer.
-- Backend config lives outside the submodule (`backend.tf` or
-  `-backend-config`) so the submodule stays pristine and pinned.
+- The submodule already declares `backend "pg"` (`schema_name =
+  "terraform_remote_state"`) and reads `PG_CONN_STR` from the environment, so
+  no backend file is added. We never modify the submodule; it stays pinned.
+- The submodule's own Taskfile is not used: its `up`/`down`/`state` hardcode a
+  container named `tf-pg` and its own `PG_CONN_STR`, and `up` binds port 5432.
+  Do not run its `task up` while our container is running.
+- Our own `Taskfile.yml` at the repo root drives our Postgres and runs
+  `terraform -chdir=local_terraform` with our `PG_CONN_STR`.
 - Shell is bash only. No sudo. Python via global uv venv (see user CLAUDE.md).
 - `GUARDRAIL.loc.md`: do not create, modify, or commit it unless told to.
 
@@ -20,8 +26,10 @@ Terraform of its own.
   Pigsty and not systemd-in-Docker.
 - Host: this Mac under Docker Desktop/Colima/OrbStack. Data lives on a named
   volume or bind mount. macOS bind-mount permission and perf quirks are possible.
-- Port: 5432. Credentials: demo/demo for now. Per-engineer roles, with a
-  group role to attribute audit entries, are deferred.
+- Port: 5432. Database `terraform_backend`, user `postgres`, password `demo`
+  (matches the submodule's demo). Demo only: a superuser undercuts audit
+  attribution. Per-engineer roles, with a group role, are deferred.
+- Connection string: `postgres://postgres:demo@127.0.0.1:5432/terraform_backend?sslmode=disable`
 - TLS: deferred until the basic flow works. Connection strings use `sslmode=disable`.
 - Reliability: single node, `restart: unless-stopped`, pgBackRest with
   WAL archiving for PITR. The repo is on the same host, in a separate
@@ -37,6 +45,11 @@ Terraform of its own.
 
 ## Unverified claims from idea.txt (check before relying on them)
 - `pig` install URL and version (1.14.1), and `pig install pgaudit` on Debian 13.
+  GUARDRAIL forbids pipe-to-shell installers, so the idea.txt `curl | bash`
+  install is out. Use a verified release artifact, or ask if none exists.
+- Open (Phase 2): `main.tf` writes `hello.txt` into the submodule, and
+  `terraform init` writes `.terraform/` and a lock file there, dirtying the
+  pinned checkout. Decide how to keep it clean (e.g. `TF_DATA_DIR`, ignore rules).
 - That the pg backend uses schema `terraform_remote_state`, table `states`,
   and advisory locks. Confirm against the Terraform version in use.
 - The entrypoint in idea.txt is a draft: it runs `psql` without gosu, uses
@@ -57,7 +70,8 @@ moving on or committing.
 - Sentinel: `docker restart` brings it back with data intact.
 
 ### Phase 2: Terraform uses it
-- Add the backend config outside the submodule and migrate state.
+- Export `PG_CONN_STR` from our Taskfile and run `terraform -chdir=local_terraform
+  init`/`apply` (the backend block already exists, so no migration is needed).
 - Sentinel: `terraform plan` reports no changes, and a row exists in
   `terraform_remote_state.states`.
 - Sentinel: two concurrent applies, where the second blocks on the lock.
