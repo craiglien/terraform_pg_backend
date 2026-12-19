@@ -96,7 +96,14 @@ moving on or committing.
   terraform with `-lock-timeout=5s`: "Error acquiring the state lock ...
   Workspace is already locked: default". Not yet tried: two real applies.
 
-### Phase 3: Backup and restore
+### Phase 3: Backup and restore (DONE, repo is still on-host)
+- Observed: first-boot `stanza-create` and WAL push worked; `task backup` (full,
+  3.9MB in repo) and `task backup-info` report `status: ok`; `task restore-test`
+  restored into a scratch container and returned the same state row as the live
+  DB (`default|1682|sentinel: 09993a8 2026-12-19T17:10:17Z`). The WAL archive
+  max stayed at `...03` after the restore, so the scratch copy did not push WAL.
+- Not done: scheduled backups, PITR to a target time (only `restore` to latest
+  was run), and an off-box repo. The repo volume lives on the same host as the data.
 - Add pgBackRest (PGDG) with WAL archiving to a separate named volume
   `pg-tfstate-backup` at `/var/lib/pgbackrest`, stanza `main`. Config is written
   in the Dockerfile; `archive_command` and `stanza-create` run in the entrypoint
