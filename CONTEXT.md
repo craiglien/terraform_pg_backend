@@ -102,8 +102,17 @@ moving on or committing.
   restored into a scratch container and returned the same state row as the live
   DB (`default|1682|sentinel: 09993a8 2026-12-19T17:10:17Z`). The WAL archive
   max stayed at `...03` after the restore, so the scratch copy did not push WAL.
-- Not done: scheduled backups, PITR to a target time (only `restore` to latest
-  was run), and an off-box repo. The repo volume lives on the same host as the data.
+- PITR observed: with state B written at `17:13:24Z`, a target of
+  `2026-12-19 17:13:28+00`, and state C written at `17:13:31Z` (live), `task
+  restore-pitr -- '<time>'` returned B. The target must be after the base
+  backup's stop time, and WAL past the target must be archived (`pg_switch_wal`).
+  `task restore-pitr` with no argument fails its precondition.
+- Off-box: not needed. The drive storage this runs on is already backed up.
+- Schedule (NOT installed; installing is a change to the host's crontab): run
+  `0 2 * * * cd /Users/clien/src/terraform_pg_backend && /opt/homebrew/bin/task backup >> ~/tfstate-backup.log 2>&1`.
+  It only runs while the Mac is awake and Docker is up. With
+  `repo1-retention-full=2` and a daily full, the PITR window is about two days.
+- Not done: scheduled backups actually running, differential/incremental backups.
 - Add pgBackRest (PGDG) with WAL archiving to a separate named volume
   `pg-tfstate-backup` at `/var/lib/pgbackrest`, stanza `main`. Config is written
   in the Dockerfile; `archive_command` and `stanza-create` run in the entrypoint
