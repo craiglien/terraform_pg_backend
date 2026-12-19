@@ -1,0 +1,3 @@
+[submodule "local_terraform"]
+	path = local_terraform
+	url = https://github.com/craiglien/local_terraform.git
