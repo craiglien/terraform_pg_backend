@@ -83,12 +83,18 @@ moving on or committing.
   `docker restart`, pgaudit logged the write, `PostgreSQL 16.16`.
 - Bad `PGDG_KEY_FPR` build arg makes the build fail (key pinning works).
 
-### Phase 2: Terraform uses it
-- Export `PG_CONN_STR` from our Taskfile and run `terraform -chdir=local_terraform
-  init`/`apply` (the backend block already exists, so no migration is needed).
-- Sentinel: `terraform plan` reports no changes, and a row exists in
-  `terraform_remote_state.states`.
-- Sentinel: two concurrent applies, where the second blocks on the lock.
+### Phase 2: Terraform uses it (DONE)
+- Our Taskfile exports `PG_CONN_STR` and runs `terraform -chdir=local_terraform`
+  (`init`, `plan`, `apply`, `state`). No backend migration was needed.
+- Observed: `apply` created one row in `terraform_remote_state.states`
+  (`default`, 1682 bytes, sentinel `78fa9b9 <UTC time>`); no local `tfstate`
+  file; the submodule checkout stayed clean (its own `.gitignore` covers
+  `.terraform/` and `hello.txt`, and no lock file is written).
+- A plain `plan` always shows a change (the `sentinel` variable changes per run),
+  so `task plan` is `-refresh-only`. Observed exit 0 after apply.
+- Lock: held `pg_advisory_lock(1)` (the `states.id`) in a psql session and ran
+  terraform with `-lock-timeout=5s`: "Error acquiring the state lock ...
+  Workspace is already locked: default". Not yet tried: two real applies.
 
 ### Phase 3: Backup and restore
 - Add pgBackRest with WAL archiving to the local volume.
