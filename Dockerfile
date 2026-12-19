@@ -1,0 +1,28 @@
+FROM debian:13-slim
+
+ARG PG_MAJOR=16
+# PGDG signing key, https://www.postgresql.org/download/linux/debian/
+ARG PGDG_KEY_FPR=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+    && install -d -m 0755 /etc/apt/keyrings \
+    && curl -fsSL -o /tmp/pgdg.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+    && [ "$(gpg --show-keys --with-colons /tmp/pgdg.asc | awk -F: '$1=="fpr"{print $10; exit}')" = "${PGDG_KEY_FPR}" ] \
+    && gpg --dearmor < /tmp/pgdg.asc > /etc/apt/keyrings/pgdg.gpg \
+    && echo "deb [signed-by=/etc/apt/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+        "postgresql-${PG_MAJOR}" "postgresql-${PG_MAJOR}-pgaudit" \
+    && apt-get purge -y curl gnupg && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/* /tmp/*
+
+ENV PG_MAJOR=${PG_MAJOR} \
+    PATH="/usr/lib/postgresql/${PG_MAJOR}/bin:${PATH}"
+
+EXPOSE 5432
+USER postgres
+CMD ["bash", "-c", "exec postgres -D /var/lib/postgresql/${PG_MAJOR}/main -c config_file=/etc/postgresql/${PG_MAJOR}/main/postgresql.conf"]

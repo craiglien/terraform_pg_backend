@@ -1,0 +1,16 @@
+version: '3'
+
+vars:
+  IMAGE: pg-tfstate:16
+
+tasks:
+  build:
+    desc: Build the PostgreSQL 16 image
+    cmds:
+      - docker build -t {{.IMAGE}} .
+
+  check:
+    desc: Show the PostgreSQL version and confirm pgaudit is installed
+    cmds:
+      - docker run --rm --entrypoint postgres {{.IMAGE}} -V
+      - docker run --rm --entrypoint bash {{.IMAGE}} -c 'ls /usr/lib/postgresql/16/lib/pgaudit.so'
