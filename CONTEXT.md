@@ -22,7 +22,7 @@ Terraform of its own.
 
 ## Architecture (decided)
 - Runtime: slim Debian 13 container, PostgreSQL 16 (stable over new) as PID 1
-  (via gosu). Not full Pigsty and not systemd-in-Docker. Pin `PG_MAJOR=16`,
+  (image runs as user `postgres`, no gosu). Not full Pigsty and not systemd-in-Docker. Pin `PG_MAJOR=16`,
   with the major version in the data path, so an upgrade is a deliberate migration.
 - Packages: no `pig`, no pipe-to-shell. Add apt repos with fingerprint-checked
   keys (verified 2026-12-19 on Debian 13 arm64): PGDG
@@ -38,7 +38,10 @@ Terraform of its own.
   attribution. Per-engineer roles, with a group role, are deferred.
 - Connection string: `postgres://postgres:demo@127.0.0.1:5432/terraform_backend?sslmode=disable`
 - TLS: deferred until the basic flow works. Connection strings use `sslmode=disable`.
-- Reliability: single node, `restart: unless-stopped`, pgBackRest with
+- Run: `docker run --restart unless-stopped` with named volume
+  `pg-tfstate-data` via the Taskfile (`up`/`psql`/`down`). No compose file;
+  add one only if wanted later.
+- Reliability: single node, restart policy, pgBackRest with
   WAL archiving for PITR. The repo is on the same host, in a separate
   volume. This is NOT off-box and must be fixed before calling the lab reliable.
 - Audit: pgaudit (`write, ddl`), log_connections/disconnections,
@@ -53,29 +56,32 @@ Terraform of its own.
 ## Unverified claims from idea.txt (check before relying on them)
 - `pig` is dropped (GUARDRAIL forbids pipe-to-shell installers, and the
   docs/idea.txt versions disagree). Revisit only if an extension needs it.
-- Phase 1 first step (no entrypoint or compose yet): a Dockerfile that builds
-  PG16 plus pgaudit, and a Taskfile. Entrypoint and compose come after it builds.
 - Open (Phase 2): `main.tf` writes `hello.txt` into the submodule, and
   `terraform init` writes `.terraform/` and a lock file there, dirtying the
   pinned checkout. Decide how to keep it clean (e.g. `TF_DATA_DIR`, ignore rules).
 - That the pg backend uses schema `terraform_remote_state`, table `states`,
   and advisory locks. Confirm against the Terraform version in use.
-- The entrypoint in idea.txt is a draft: it runs `psql` without gosu, uses
-  0.0.0.0/0 in pg_hba, and lacks pgBackRest and archive_command setup.
+- pgaudit logs full statement text (seen: `AUDIT: SESSION,...,WRITE,INSERT,,,
+  insert into t values (42)`). Whether Terraform state blobs land in the log
+  depends on whether the pg backend binds them as parameters. Check in Phase 4.
+- `entrypoint.sh` has no pgBackRest or `archive_command` setup yet (Phase 3).
+  `pg_hba` allows scram from any address, which is fine for the lab, not beyond.
 
 ## Phases and milestones
 Each milestone has a sentinel, an observed result that must be seen before
 moving on or committing.
 
-### Phase 0: Scaffold
-- `git init`, add `local_terraform` as a submodule, read what it provisions.
-- Sentinel: `git submodule status` shows a pinned commit, and `terraform
-  validate` passes inside the submodule.
+### Phase 0: Scaffold (DONE)
+- Submodule `local_terraform` pinned at `98dd9c7`.
+- Observed: `git submodule status` shows the pin, and `terraform validate`
+  passed from a scratch copy (init needs `-backend=false`).
 
-### Phase 1: Postgres up
-- Build the image and run it with compose. Demo creds, no TLS.
-- Sentinel: `pg_isready` succeeds, and `psql` connects with demo/demo from the host.
-- Sentinel: `docker restart` brings it back with data intact.
+### Phase 1: Postgres up (DONE)
+- Dockerfile, `entrypoint.sh`, Taskfile (`build`, `check`, `up`, `psql`, `down`).
+- Observed: scram login as demo/demo over the published port from a second
+  container (no `psql` on this Mac), wrong password rejected, a row survived
+  `docker restart`, pgaudit logged the write, `PostgreSQL 16.16`.
+- Bad `PGDG_KEY_FPR` build arg makes the build fail (key pinning works).
 
 ### Phase 2: Terraform uses it
 - Export `PG_CONN_STR` from our Taskfile and run `terraform -chdir=local_terraform
