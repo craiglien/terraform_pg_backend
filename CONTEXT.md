@@ -97,11 +97,24 @@ moving on or committing.
   Workspace is already locked: default". Not yet tried: two real applies.
 
 ### Phase 3: Backup and restore
-- Add pgBackRest with WAL archiving to the local volume.
+- Add pgBackRest (PGDG) with WAL archiving to a separate named volume
+  `pg-tfstate-backup` at `/var/lib/pgbackrest`, stanza `main`. Config is written
+  in the Dockerfile; `archive_command` and `stanza-create` run in the entrypoint
+  on first boot. Existing demo data is expendable: the volume is recreated.
+- A restore test must use `--archive-mode=off` so the scratch copy never
+  pushes WAL into the shared repo.
 - Sentinel: a full backup completes, and a restore into a scratch
   container reproduces the same state row.
 
 ### Phase 4: Audit tuning (ongoing, no end date)
+- Findings so far (2 applies, 16 connections): the state payload does NOT reach
+  the log. Terraform writes `INSERT INTO "terraform_remote_state".states (name,
+  data) VALUES ($1, $2)` with bound parameters, and pgaudit logs `<not logged>`
+  for them; longest log line was 293 chars. Keep `pgaudit.log_parameter` off.
+- Reads (`SELECT`, lock calls) are not audited because `pgaudit.log` is
+  `write, ddl`. Connection logs show only that `postgres` connected: with the
+  shared demo user there is no per-engineer attribution until roles exist.
+- No `log_lock_waits` entries yet (no real contention).
 - Watch the pgaudit and connection logs while real plans and applies run.
 - Tune: log volume (state blobs must not land in logs), which statements
   matter, disk growth, lock-wait noise.
