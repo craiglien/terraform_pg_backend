@@ -21,9 +21,16 @@ Terraform of its own.
 - `GUARDRAIL.loc.md`: do not create, modify, or commit it unless told to.
 
 ## Architecture (decided)
-- Runtime: slim Debian 13 container, Postgres 18 as PID 1 (via gosu), packages
-  from the Pigsty repo through the `pig` CLI (https://pigsty.io). Not full
-  Pigsty and not systemd-in-Docker.
+- Runtime: slim Debian 13 container, PostgreSQL 16 (stable over new) as PID 1
+  (via gosu). Not full Pigsty and not systemd-in-Docker. Pin `PG_MAJOR=16`,
+  with the major version in the data path, so an upgrade is a deliberate migration.
+- Packages: no `pig`, no pipe-to-shell. Add apt repos with fingerprint-checked
+  keys (verified 2026-12-19 on Debian 13 arm64): PGDG
+  (`apt.postgresql.org`, key `B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8`) for
+  `postgresql-16`, `postgresql-16-pgaudit`, `pgbackrest`; Pigsty's pgsql repo
+  (`repo.pigsty.io/apt/pgsql/trixie`, key
+  `9592A7BC7A682E7333376E09E7935D8DB9BD8B20`) for its extensions. Pigsty's repo
+  has no core PG or pgaudit. Pigsty is https://pigsty.io.
 - Host: this Mac under Docker Desktop/Colima/OrbStack. Data lives on a named
   volume or bind mount. macOS bind-mount permission and perf quirks are possible.
 - Port: 5432. Database `terraform_backend`, user `postgres`, password `demo`
@@ -44,9 +51,10 @@ Terraform of its own.
 - TLS, per-engineer auth, off-box backup target, log aggregation.
 
 ## Unverified claims from idea.txt (check before relying on them)
-- `pig` install URL and version (1.14.1), and `pig install pgaudit` on Debian 13.
-  GUARDRAIL forbids pipe-to-shell installers, so the idea.txt `curl | bash`
-  install is out. Use a verified release artifact, or ask if none exists.
+- `pig` is dropped (GUARDRAIL forbids pipe-to-shell installers, and the
+  docs/idea.txt versions disagree). Revisit only if an extension needs it.
+- Phase 1 first step (no entrypoint or compose yet): a Dockerfile that builds
+  PG16 plus pgaudit, and a Taskfile. Entrypoint and compose come after it builds.
 - Open (Phase 2): `main.tf` writes `hello.txt` into the submodule, and
   `terraform init` writes `.terraform/` and a lock file there, dirtying the
   pinned checkout. Decide how to keep it clean (e.g. `TF_DATA_DIR`, ignore rules).
