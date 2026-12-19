@@ -5,6 +5,9 @@ vars:
   NAME: pg-tfstate
   DB: terraform_backend
 
+env:
+  PG_CONN_STR: postgres://postgres:demo@127.0.0.1:5432/{{.DB}}?sslmode=disable
+
 tasks:
   build:
     desc: Build the PostgreSQL 16 image
@@ -29,6 +32,32 @@ tasks:
     desc: Stop and remove the container (the data volume is kept)
     cmds:
       - docker rm -f {{.NAME}}
+
+  init:
+    desc: terraform init in the local_terraform submodule
+    cmds:
+      - terraform -chdir=local_terraform init -input=false
+
+  plan:
+    desc: Refresh-only plan; exits 0 when Postgres state matches reality
+    cmds:
+      - terraform -chdir=local_terraform plan -refresh-only -input=false -detailed-exitcode
+
+  apply:
+    desc: terraform apply with a git hash + UTC time sentinel
+    env:
+      TF_VAR_sentinel:
+        sh: echo "$(git rev-parse --short HEAD) $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    cmds:
+      - terraform -chdir=local_terraform apply -auto-approve -input=false
+
+  state:
+    desc: Show the state rows in Postgres
+    cmds:
+      - >-
+        task psql -- -c "SELECT id, name, length(data) AS bytes,
+        substring(data from 'sentinel: [0-9a-f]+ [0-9TZ:-]+') AS sentinel
+        FROM terraform_remote_state.states;"
 
   check:
     desc: Show the PostgreSQL version and confirm pgaudit is installed
