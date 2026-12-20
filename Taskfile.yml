@@ -3,10 +3,9 @@ version: '3'
 vars:
   IMAGE: pg-tfstate:16
   NAME: pg-tfstate
-  DB: terraform_backend
-
-env:
-  PG_CONN_STR: postgres://postgres:demo@127.0.0.1:5432/{{.DB}}?sslmode=disable
+  INSTANCE: '{{.INSTANCE | default "1"}}'
+  DB: '{{if eq .INSTANCE "1"}}terraform_backend{{else}}terraform_backend_{{.INSTANCE}}{{end}}'
+  DIR: '.instances/{{.INSTANCE}}'
 
 tasks:
   build:
@@ -34,31 +33,74 @@ tasks:
     cmds:
       - docker rm -f {{.NAME}}
 
-  init:
-    desc: terraform init in the local_terraform submodule
+  prepare:
+    desc: Extract the pinned submodule commit into .instances/<INSTANCE> (once)
+    status:
+      - test -f {{.DIR}}/main.tf
     cmds:
-      - terraform -chdir=local_terraform init -input=false
+      - |
+        ex="$(git rev-parse --git-path info/exclude)"
+        grep -qxF '/.instances/' "$ex" 2>/dev/null || echo '/.instances/' >> "$ex"
+      - mkdir -p {{.DIR}}
+      - git -C local_terraform archive HEAD | tar -x -C {{.DIR}}
+
+  db-create:
+    desc: Create the database for INSTANCE if missing (task db-create INSTANCE=2)
+    cmds:
+      - |
+        if ! docker exec {{.NAME}} psql -U postgres -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname='{{.DB}}'" | grep -q 1; then
+          docker exec {{.NAME}} psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE "{{.DB}}"'
+          docker exec {{.NAME}} psql -U postgres -d {{.DB}} -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION pgaudit'
+        fi
+
+  init:
+    desc: Create the database, prepare .instances/<INSTANCE>, terraform init
+    env:
+      PG_CONN_STR: postgres://postgres:demo@127.0.0.1:5432/{{.DB}}?sslmode=disable
+    cmds:
+      - task db-create INSTANCE={{.INSTANCE}}
+      - task prepare INSTANCE={{.INSTANCE}}
+      - terraform -chdir={{.DIR}} init -input=false
 
   plan:
     desc: Refresh-only plan; exits 0 when Postgres state matches reality
+    env:
+      PG_CONN_STR: postgres://postgres:demo@127.0.0.1:5432/{{.DB}}?sslmode=disable
     cmds:
-      - terraform -chdir=local_terraform plan -refresh-only -input=false -detailed-exitcode
+      - terraform -chdir={{.DIR}} plan -refresh-only -input=false -detailed-exitcode
 
   apply:
     desc: terraform apply with a git hash + UTC time sentinel
     env:
+      PG_CONN_STR: postgres://postgres:demo@127.0.0.1:5432/{{.DB}}?sslmode=disable
       TF_VAR_sentinel:
         sh: echo "$(git rev-parse --short HEAD) $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     cmds:
-      - terraform -chdir=local_terraform apply -auto-approve -input=false
+      - terraform -chdir={{.DIR}} apply -auto-approve -input=false
 
   state:
-    desc: Show the state rows in Postgres
+    desc: Show the state rows for INSTANCE (task state INSTANCE=2)
     cmds:
       - >-
-        task psql -- -c "SELECT id, name, length(data) AS bytes,
+        docker exec {{.NAME}} psql -U postgres -d {{.DB}} -c
+        "SELECT current_database() AS db, id, name, length(data) AS bytes,
         substring(data from 'sentinel: [0-9a-f]+ [0-9TZ:-]+') AS sentinel
         FROM terraform_remote_state.states;"
+
+  init-all:
+    desc: init instances 1, 2 and 3
+    cmds:
+      - for i in 1 2 3; do task init INSTANCE=$i || exit 1; done
+
+  apply-all:
+    desc: apply instances 1, 2 and 3
+    cmds:
+      - for i in 1 2 3; do task apply INSTANCE=$i || exit 1; done
+
+  state-all:
+    desc: Show the state rows of instances 1, 2 and 3
+    cmds:
+      - for i in 1 2 3; do task state INSTANCE=$i || exit 1; done
 
   backup:
     desc: Full pgBackRest backup to the pg-tfstate-backup volume
