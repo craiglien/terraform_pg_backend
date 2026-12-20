@@ -16,7 +16,7 @@ Terraform of its own.
   container named `tf-pg` and its own `PG_CONN_STR`, and `up` binds port 5432.
   Do not run its `task up` while our container is running.
 - Our own `Taskfile.yml` at the repo root drives our Postgres and runs
-  `terraform -chdir=local_terraform` with our `PG_CONN_STR`.
+  `terraform -chdir=.instances/<N>` (see Multiple instances) with our `PG_CONN_STR`.
 - Shell is bash only. No sudo. Python via global uv venv (see user CLAUDE.md).
 - `GUARDRAIL.loc.md`: do not create, modify, or commit it unless told to.
 
@@ -47,6 +47,23 @@ Terraform of its own.
 - Audit: pgaudit (`write, ddl`), log_connections/disconnections,
   log_lock_waits, log_statement='ddl'. Logs go to container stdout or files.
   No Loki or Grafana. Never set log_statement='all' (it dumps state blobs).
+
+## Multiple instances (decided 2026-12-20)
+- Purpose: three copies of the same `local_terraform` commit, each with its own
+  database in the one container, to test several states and to give the report
+  more than one row. Likely future direction: different repos or environments.
+- Instance N in {1,2,3}. Database: `terraform_backend` for 1,
+  `terraform_backend_2`, `terraform_backend_3`. Each has its own
+  `terraform_remote_state.states` and its own lock. Backups, WAL, and the audit
+  log are shared (one cluster), and `restore-pitr` restores all databases.
+- Why copies: `main.tf` writes `hello.txt` via `path.module`, and `.terraform/`
+  records the backend config, so one shared directory would make instances
+  fight. Each instance runs from `.instances/<N>/`, extracted from the pinned
+  submodule commit with `git archive`. The submodule is never run in.
+- `.instances/` is hidden through `.git/info/exclude` (local, not committed);
+  the Taskfile adds the line if it is missing. A fresh clone gets it on first use.
+- Databases are created by an idempotent Taskfile task (with `CREATE EXTENSION
+  pgaudit`), not by the entrypoint, so the existing data volume keeps working.
 
 ## Deferred / undecided
 - Doc export of "how many records": wait until real data exists and look at it
