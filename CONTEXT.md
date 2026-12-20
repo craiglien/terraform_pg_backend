@@ -62,6 +62,14 @@ Terraform of its own.
   submodule commit with `git archive`. The submodule is never run in.
 - `.instances/` is hidden through `.git/info/exclude` (local, not committed);
   the Taskfile adds the line if it is missing. A fresh clone gets it on first use.
+- Usage: `task init|plan|apply|state INSTANCE=N` (default 1); `init-all`,
+  `apply-all`, `state-all` loop over 1 to 3 by calling `task ... INSTANCE=$i`.
+  Task limitation found while testing: vars derived from `INSTANCE` (`DB`,
+  `DIR`) are not recomputed when a task is called from another task or a global
+  `env:`, so `PG_CONN_STR` is set per task and the `-all` loops use subprocesses.
+- Observed: three databases each with one `default` row (1682 bytes); re-applying
+  only instance 2 changed only its sentinel; refresh-only plan exits 0 for all
+  three; the submodule and `git status` stay clean; one backup covers all three.
 - Databases are created by an idempotent Taskfile task (with `CREATE EXTENSION
   pgaudit`), not by the entrypoint, so the existing data volume keeps working.
 
